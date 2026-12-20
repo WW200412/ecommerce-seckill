@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
-/** 秒杀接口：先返回"排队中"，真正下单由 Redis Stream 消费者异步完成 */
+/** 秒杀接口：先返回“排队中”，真正下单由 RabbitMQ 消费者异步完成 */
 @Validated
 @RestController
 @RequestMapping("/api/seckill")

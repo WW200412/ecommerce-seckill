@@ -2,14 +2,15 @@ package com.ecommerce.shop.service;
 
 import com.ecommerce.shop.common.BizException;
 import com.ecommerce.shop.common.Result;
-import com.ecommerce.shop.config.SeckillStreamConfig;
+import com.ecommerce.shop.config.RabbitConfig;
 import com.ecommerce.shop.dto.SeckillMessage;
 import com.ecommerce.shop.entity.Product;
 import com.ecommerce.shop.repository.AppUserRepository;
 import com.ecommerce.shop.repository.OrderRepository;
 import com.ecommerce.shop.repository.ProductRepository;
 import com.ecommerce.shop.repository.SeckillMessageRepository;
-import org.springframework.data.redis.connection.stream.StreamRecords;
+import org.springframework.amqp.core.MessageDeliveryMode;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
@@ -23,7 +24,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 秒杀：Redis Lua 原子扣减预库存 -> Redis Stream 异步下单 -> 消费者幂等落库。
+ * 秒杀：Redis Lua 原子扣减预库存 -> RabbitMQ 异步下单 -> 消费者幂等落库。
  *
  * 两种入口：
  * 1. seckill()      普通抢购，按“用户 + 商品”去重（一人一单）
@@ -48,17 +49,19 @@ public class SeckillService {
     private static final Duration LOCK_TTL = Duration.ofMinutes(10);
 
     private final StringRedisTemplate stringRedisTemplate;
+    private final RabbitTemplate rabbitTemplate;
     private final AppUserRepository userRepository;
     private final ProductRepository productRepository;
     private final ProductService productService;
     private final OrderRepository orderRepository;
     private final SeckillMessageRepository messageRepository;
 
-    public SeckillService(StringRedisTemplate stringRedisTemplate,
+    public SeckillService(StringRedisTemplate stringRedisTemplate, RabbitTemplate rabbitTemplate,
                           AppUserRepository userRepository, ProductRepository productRepository,
                           ProductService productService, OrderRepository orderRepository,
                           SeckillMessageRepository messageRepository) {
         this.stringRedisTemplate = stringRedisTemplate;
+        this.rabbitTemplate = rabbitTemplate;
         this.userRepository = userRepository;
         this.productRepository = productRepository;
         this.productService = productService;
@@ -112,14 +115,11 @@ public class SeckillService {
                 UUID.randomUUID().toString().replace("-", ""),
                 userId, productId, System.currentTimeMillis());
         try {
-            // XADD：写入 Redis Stream，由消费者组异步消费（等价于 RabbitMQ 的持久化投递）
-            Map<String, String> body = new LinkedHashMap<>();
-            body.put("messageId", message.getMessageId());
-            body.put("userId", String.valueOf(message.getUserId()));
-            body.put("productId", String.valueOf(message.getProductId()));
-            body.put("timestamp", String.valueOf(message.getTimestamp()));
-            stringRedisTemplate.opsForStream().add(
-                    StreamRecords.newRecord().in(SeckillStreamConfig.STREAM_KEY).ofMap(body));
+            rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.ROUTING_KEY, message, msg -> {
+                msg.getMessageProperties().setMessageId(message.getMessageId());
+                msg.getMessageProperties().setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+                return msg;
+            });
         } catch (Exception e) {
             // 投递失败必须回补预库存，否则会出现“少卖”
             stringRedisTemplate.opsForValue().increment(stockKey);
