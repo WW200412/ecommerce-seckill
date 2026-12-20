@@ -261,6 +261,33 @@ D:\dev\jmeter\apache-jmeter-5.6.3\bin\jmeter.bat -n -t jmeter\seckill_stress.jmx
 同一个 token 只能成功一次，压不出并发。`/stress` 用唯一 `nonce` 生成独立锁 key，
 专门用于压测，且仅 ADMIN 可调用。
 
+### 实测结果（本机，200 并发 / 库存 100）
+
+| 指标 | 实测值 |
+| --- | --- |
+| JMeter 样本数 | 402（200 次线程登录 + 200 次抢购 + 1 次管理员登录 + 1 次初始化库存） |
+| 压测总耗时 | 约 2 秒 |
+| 吞吐量 | 192 次/秒（含登录请求） |
+| 抢购接口平均响应 | 40 ms |
+| 抢购接口最大响应 | 622 ms |
+| 错误率 | 0.00% |
+| 200 次并发结果 | 100 次成功下单 + 100 次售罄（409） |
+| Redis 预库存 | 100 → 0 |
+| MySQL 库存 | 100 → 0 |
+| 秒杀订单数 | 基线 3 → 103（净增恰好 100） |
+| MQ 消息数 | 基线 3 → 103（净增恰好 100） |
+| 队列堆积 | `seckill.order.queue` messages = 0（全部消费完） |
+
+数据库直查复核：
+
+```sql
+SELECT stock FROM t_product WHERE id = 3;              -- 0
+SELECT COUNT(*) FROM t_order_item WHERE product_id=3;  -- 103
+SELECT COUNT(*) FROM t_seckill_message WHERE product_id=3; -- 103
+```
+
+**结论：100 个库存全部卖出，一单不多一单不少；订单数 = 消息数 = 扣减数，无超卖、无少卖、无重复消费。**
+
 ---
 
 ## 八、注意事项与常见坑
