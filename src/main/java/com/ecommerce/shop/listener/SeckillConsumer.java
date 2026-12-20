@@ -54,8 +54,10 @@ public class SeckillConsumer {
                     StreamReadOptions.empty().count(BATCH_SIZE).block(Duration.ofMillis(800)),
                     StreamOffset.create(SeckillStreamConfig.STREAM_KEY, ReadOffset.lastConsumed()));
         } catch (Exception e) {
-            // Redis 重启后消费者组可能丢失（NOGROUP）：自动重建，避免消费彻底停摆
-            if (e.getMessage() != null && e.getMessage().contains("NOGROUP")) {
+            // Redis 重启后消费者组会随数据丢失，必须自动重建，否则消费永久停摆。
+            // Spring 会把 Redis 错误包装成 "Error in execution"，真正的 NOGROUP 在 cause 链里，
+            // 因此用异常链匹配 + 组存在性检查双保险。
+            if (groupMissing(e)) {
                 rebuildGroup();
             } else {
                 // Redis 短暂不可用时不抛出，下一轮自动重试
@@ -90,6 +92,24 @@ public class SeckillConsumer {
         } finally {
             // 无论成功与否都 ACK：失败分支已回补库存，重复重试会造成库存虚增
             acknowledge(record);
+        }
+    }
+
+    /** 判断是否属于「消费者组或 Stream 不存在」这类可自愈的错误 */
+    private boolean groupMissing(Throwable e) {
+        Throwable cur = e;
+        while (cur != null) {
+            String msg = cur.getMessage();
+            if (msg != null && msg.contains("NOGROUP")) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        // 兜底：直接查组列表，为空或查询失败都视为需要重建
+        try {
+            return stringRedisTemplate.opsForStream().groups(SeckillStreamConfig.STREAM_KEY).size() == 0;
+        } catch (Exception ex) {
+            return true;
         }
     }
 
