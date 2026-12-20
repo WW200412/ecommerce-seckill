@@ -66,3 +66,8 @@ application-local.properties
 *.7z
 *.bak
 *.original
+
+### Redis 本地数据文件
+dump.rdb
+*.rdb
+*.aof

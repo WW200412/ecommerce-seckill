@@ -6,7 +6,7 @@ spring:
     name: shop
 
   # 关闭 devtools 自动重启：IDEA 编译时改了 class，devtools 会在 restartedMain 线程重启；
-  # 若此时 8080 仍被旧实例占用或 RabbitMQ 监听器正在关闭，就会报
+  # 若此时 8080 仍被旧实例占用或 Stream 消费者正在关闭，就会报
   # "Error starting ApplicationContext"。改代码后手动重启应用即可。
   devtools:
     restart:
@@ -49,21 +49,8 @@ spring:
       use-key-prefix: true
       key-prefix: "shop:"
 
-  # RabbitMQ（秒杀异步下单）
-  rabbitmq:
-    host: 127.0.0.1
-    port: 5672
-    username: guest
-    password: guest
-    publisher-confirm-type: correlated
-    publisher-returns: true
-    listener:
-      simple:
-        acknowledge-mode: auto
-        retry:
-          enabled: true
-          max-attempts: 3
-
+  # 秒杀异步下单：使用 Redis Stream 消费者组（seckill:order:stream / seckill-group）
+  # 不再依赖 RabbitMQ，无需额外的 MQ 服务，Redis 单组件即可支撑
   # Thymeleaf 开发时关闭缓存，改模板不用重启
   thymeleaf:
     cache: false
@@ -91,6 +78,6 @@ app:
     # 生产环境请通过环境变量覆盖，不要使用默认值
     secret: ${APP_JWT_SECRET:change-me-in-production-ecommerce-shop-2026}
   seckill:
-    # RabbitMQ 已就绪：true 开启消费者监听，走 MQ 异步下单；
-    # 若 MQ 不可用可临时设为 false，关闭消费者监听避免连接重试告警
+    # true 开启 Redis Stream 消费者，走异步下单；
+    # 设为 false 可完全关闭秒杀消费能力（仅作降级开关，不影响普通电商功能）
     enabled: true

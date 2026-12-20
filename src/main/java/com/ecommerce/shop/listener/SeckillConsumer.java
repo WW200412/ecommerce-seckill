@@ -1,24 +1,31 @@
 package com.ecommerce.shop.listener;
 
-import com.ecommerce.shop.config.RabbitConfig;
-import com.ecommerce.shop.dto.SeckillMessage;
-import com.ecommerce.shop.entity.SeckillMessageEntity;
-import com.ecommerce.shop.repository.SeckillMessageRepository;
-import com.ecommerce.shop.service.OrderService;
+import com.ecommerce.shop.config.SeckillStreamConfig;
+import com.ecommerce.shop.service.SeckillOrderProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.connection.stream.Consumer;
+import org.springframework.data.redis.connection.stream.MapRecord;
+import org.springframework.data.redis.connection.stream.ReadOffset;
+import org.springframework.data.redis.connection.stream.StreamOffset;
+import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 
 /**
- * 订单消费者：按 messageId 幂等，重复消费不会重复下单。
- * 落库失败时回补 Redis 预库存，避免“库存已扣、订单没生成”的少卖问题。
+ * 秒杀订单消费者：从 Redis Stream 消费者组读取消息并异步落库。
+ *
+ * 可靠性设计：
+ * 1. XREADGROUP 以消费者组身份读取，消息进入 Pending 列表，处理完才 XACK；
+ * 2. 按 messageId 幂等，重复投递不会重复下单；
+ * 3. 落库异常由 SeckillOrderProcessor 回补预库存并记日志，随后仍然 ACK，
+ *    与原 RabbitMQ 版本“失败回补、不无限重试”的行为保持一致，避免消息堆积。
  */
 @Component
 @ConditionalOnProperty(prefix = "app.seckill", name = "enabled", havingValue = "true", matchIfMissing = true)
@@ -26,37 +33,82 @@ public class SeckillConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillConsumer.class);
 
-    private final OrderService orderService;
-    private final SeckillMessageRepository messageRepository;
+    /** 单批拉取条数 */
+    private static final int BATCH_SIZE = 32;
+
+    private final SeckillOrderProcessor orderProcessor;
     private final StringRedisTemplate stringRedisTemplate;
 
-    public SeckillConsumer(OrderService orderService, SeckillMessageRepository messageRepository,
-                           StringRedisTemplate stringRedisTemplate) {
-        this.orderService = orderService;
-        this.messageRepository = messageRepository;
+    public SeckillConsumer(SeckillOrderProcessor orderProcessor, StringRedisTemplate stringRedisTemplate) {
+        this.orderProcessor = orderProcessor;
         this.stringRedisTemplate = stringRedisTemplate;
     }
 
-    @RabbitListener(queues = RabbitConfig.QUEUE)
-    @Transactional
-    public void handle(SeckillMessage message) {
-        if (messageRepository.existsByMessageId(message.getMessageId())) {
+    /** 固定延迟轮询：上一轮处理完再等 100ms，避免空转占满 CPU */
+    @Scheduled(fixedDelay = 100)
+    public void poll() {
+        List<MapRecord<String, Object, Object>> records;
+        try {
+            records = stringRedisTemplate.opsForStream().read(
+                    Consumer.from(SeckillStreamConfig.GROUP, SeckillStreamConfig.CONSUMER),
+                    StreamReadOptions.empty().count(BATCH_SIZE).block(Duration.ofMillis(800)),
+                    StreamOffset.create(SeckillStreamConfig.STREAM_KEY, ReadOffset.lastConsumed()));
+        } catch (Exception e) {
+            // Redis 短暂不可用时不抛出，下一轮自动重试
+            log.warn("读取秒杀消息失败，稍后重试: {}", e.getMessage());
             return;
         }
-        try {
-            messageRepository.save(new SeckillMessageEntity(null, message.getMessageId(),
-                    message.getUserId(), message.getProductId(), LocalDateTime.now()));
-        } catch (DuplicateKeyException e) {
+        if (records == null || records.isEmpty()) {
+            return;
+        }
+        for (MapRecord<String, Object, Object> record : records) {
+            handleOne(record);
+        }
+    }
+
+    private void handleOne(MapRecord<String, Object, Object> record) {
+        Map<Object, Object> value = record.getValue();
+        String messageId = str(value.get("messageId"));
+        Long userId = toLong(value.get("userId"));
+        Long productId = toLong(value.get("productId"));
+
+        if (messageId == null || userId == null || productId == null) {
+            log.error("秒杀消息字段缺失，直接丢弃。recordId={}, value={}", record.getId(), value);
+            acknowledge(record);
             return;
         }
 
         try {
-            orderService.createSeckillOrder(message.getUserId(), message.getProductId());
+            orderProcessor.process(messageId, userId, productId);
         } catch (Exception e) {
-            // 数据库库存不足等异常：回补预库存，保证“扣减数 = 有效订单数”
-            stringRedisTemplate.opsForValue().increment("seckill:stock:" + message.getProductId());
-            log.error("秒杀订单落库失败，已回补预库存。messageId={}, productId={}, reason={}",
-                    message.getMessageId(), message.getProductId(), e.getMessage());
+            log.error("秒杀消息处理异常。messageId={}, productId={}", messageId, productId, e);
+        } finally {
+            // 无论成功与否都 ACK：失败分支已回补库存，重复重试会造成库存虚增
+            acknowledge(record);
+        }
+    }
+
+    private void acknowledge(MapRecord<String, Object, Object> record) {
+        try {
+            stringRedisTemplate.opsForStream()
+                    .acknowledge(SeckillStreamConfig.STREAM_KEY, SeckillStreamConfig.GROUP, record.getId());
+        } catch (Exception e) {
+            log.warn("ACK 秒杀消息失败 recordId={}: {}", record.getId(), e.getMessage());
+        }
+    }
+
+    private String str(Object o) {
+        return o == null ? null : String.valueOf(o);
+    }
+
+    private Long toLong(Object o) {
+        if (o == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(String.valueOf(o).trim());
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 }
