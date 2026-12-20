@@ -22,7 +22,7 @@ echo [2/3] 检查 Redis (127.0.0.1:6379)...
 "D:\dev\redis\redis-cli.exe" -h 127.0.0.1 -p 6379 ping 2>nul | findstr /i "PONG" >nul
 if errorlevel 1 (
     echo      Redis 未运行，正在启动...
-    start "" /b "D:\dev\redis\redis-server.exe" "D:\dev\redis\redis.windows.conf"
+    start "" /b /d "D:\dev\redis" "D:\dev\redis\redis-server.exe" "D:\dev\redis\redis.windows.conf"
     timeout /t 3 >nul
     "D:\dev\redis\redis-cli.exe" -h 127.0.0.1 -p 6379 ping 2>nul | findstr /i "PONG" >nul
     if errorlevel 1 (
