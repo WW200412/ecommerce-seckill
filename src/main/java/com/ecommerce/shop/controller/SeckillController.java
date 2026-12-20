@@ -50,7 +50,7 @@ public class SeckillController {
         return Result.ok();
     }
 
-    /** 管理员核验：预库存 / 数据库库存 / 订单数 / 消息数（答辩演示用） */
+    /** 管理员核验：预库存 / 数据库库存 / 订单数 / 消息数（对账用） */
     @GetMapping("/stats/{productId}")
     public Result<Map<String, Object>> stats(@PathVariable Long productId) {
         return Result.ok(seckillService.stats(productId));

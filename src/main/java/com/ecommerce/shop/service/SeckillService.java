@@ -159,7 +159,7 @@ public class SeckillService {
         }
     }
 
-    /** 答辩核验数据：预库存、数据库库存、订单数、消息数，用于证明没有超卖/少卖 */
+    /** 秒杀对账数据：预库存、数据库库存、订单数、消息数，用于验证没有超卖/少卖 */
     public Map<String, Object> stats(Long productId) {
         Product product = productRepository.findById(productId).orElse(null);
         String preStock = stringRedisTemplate.opsForValue().get("seckill:stock:" + productId);
