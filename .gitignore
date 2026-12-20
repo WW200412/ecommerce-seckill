@@ -55,6 +55,8 @@ tools/imgtest/
 !.env.example
 application-local.yml
 application-local.properties
+# 本地数据库直连脚本（含本地口令，不入库）
+查数据库.bat
 
 ### 打包与备份 ###
 *.jar
