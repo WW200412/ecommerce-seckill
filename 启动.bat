@@ -2,47 +2,54 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 echo ==========================================
-echo  电商秒杀系统 一键启动
+echo  电商秒杀系统 一键启动（原生版，无需 Docker）
 echo ==========================================
 
-set "DOCKER_BIN=C:\Users\qq243\AppData\Local\Programs\DockerDesktop\resources\bin"
-if exist "%DOCKER_BIN%" set "PATH=%DOCKER_BIN%;%PATH%"
-
-echo [1/3] 检查 Docker 引擎...
-docker info >nul 2>&1
+echo [1/4] 检查 MySQL 服务（MySQL80）...
+sc query MySQL80 | findstr /i "RUNNING" >nul
 if errorlevel 1 (
-    echo      Docker 未运行，正在启动 Docker Desktop...
-    start "" "C:\Users\qq243\AppData\Local\Programs\DockerDesktop\Docker Desktop.exe"
-    :waitdocker
-    timeout /t 5 >nul
-    docker info >nul 2>&1
-    if errorlevel 1 goto waitdocker
+    echo      MySQL 未运行，正在启动...
+    net start MySQL80 >nul 2>&1
+    if errorlevel 1 (
+        echo      MySQL 启动失败，请以管理员身份运行本脚本
+        pause
+        exit /b 1
+    )
 )
-echo      Docker 就绪
+echo      MySQL 已就绪 (127.0.0.1:3306)
 
-echo [2/3] 启动 MySQL / Redis / RabbitMQ...
-docker compose up -d
+echo [2/4] 检查 Redis (127.0.0.1:6379)...
+"D:\dev\redis\redis-cli.exe" -h 127.0.0.1 -p 6379 ping 2>nul | findstr /i "PONG" >nul
 if errorlevel 1 (
-    echo      中间件启动失败，请检查 Docker Desktop
-    pause
-    exit /b 1
+    echo      Redis 未运行，正在启动...
+    start "" /b "D:\dev\redis\redis-server.exe" "D:\dev\redis\redis.windows.conf"
+    timeout /t 3 >nul
+    "D:\dev\redis\redis-cli.exe" -h 127.0.0.1 -p 6379 ping 2>nul | findstr /i "PONG" >nul
+    if errorlevel 1 (
+        echo      Redis 启动失败
+        pause
+        exit /b 1
+    )
+)
+echo      Redis 已就绪
+
+echo [3/4] 检查 RabbitMQ (127.0.0.1:5672)...
+powershell -NoProfile -Command "$c=Get-NetTCPConnection -LocalPort 5672 -State Listen -ErrorAction SilentlyContinue; if($c){exit 0}else{exit 1}" >nul 2>&1
+if errorlevel 1 (
+    echo      警告: RabbitMQ 未运行，秒杀下单功能将不可用
+    echo      如需启用，请运行 D:\dev\rabbitmq\sbin\rabbitmq-server.bat
+) else (
+    echo      RabbitMQ 已就绪
 )
 
-echo      等待中间件健康检查（约 30 秒）...
-:waitdb
-timeout /t 5 >nul
-docker ps --format "{{.Names}} {{.Status}}" | findstr /i "health: starting" >nul
-if not errorlevel 1 goto waitdb
-echo      中间件已就绪
-
-echo [3/3] 启动应用（窗口保持打开，关闭即停止服务）...
+echo [4/4] 启动应用（关闭本窗口即停止服务）...
 echo.
 echo      访问地址: http://localhost:8080
 echo      演示账号: admin / admin123
-echo      RabbitMQ 管理台: http://localhost:15672 (guest/guest)
 echo.
-
-set "JAVA_EXE=java"
-if exist "D:\Java\bin\java.exe" set "JAVA_EXE=D:\Java\bin\java.exe"
-"%JAVA_EXE%" -jar target\shop-0.0.1-SNAPSHOT.jar
+if exist "D:\Java\bin\java.exe" (
+    "D:\Java\bin\java.exe" -jar target\shop-0.0.1-SNAPSHOT.jar
+) else (
+    java -jar target\shop-0.0.1-SNAPSHOT.jar
+)
 pause
