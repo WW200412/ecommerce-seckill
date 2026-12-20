@@ -54,8 +54,13 @@ public class SeckillConsumer {
                     StreamReadOptions.empty().count(BATCH_SIZE).block(Duration.ofMillis(800)),
                     StreamOffset.create(SeckillStreamConfig.STREAM_KEY, ReadOffset.lastConsumed()));
         } catch (Exception e) {
-            // Redis 短暂不可用时不抛出，下一轮自动重试
-            log.warn("读取秒杀消息失败，稍后重试: {}", e.getMessage());
+            // Redis 重启后消费者组可能丢失（NOGROUP）：自动重建，避免消费彻底停摆
+            if (e.getMessage() != null && e.getMessage().contains("NOGROUP")) {
+                rebuildGroup();
+            } else {
+                // Redis 短暂不可用时不抛出，下一轮自动重试
+                log.warn("读取秒杀消息失败，稍后重试: {}", e.getMessage());
+            }
             return;
         }
         if (records == null || records.isEmpty()) {
@@ -85,6 +90,22 @@ public class SeckillConsumer {
         } finally {
             // 无论成功与否都 ACK：失败分支已回补库存，重复重试会造成库存虚增
             acknowledge(record);
+        }
+    }
+
+    /**
+     * 重建消费者组。
+     * 用 ReadOffset.from("0") 从 Stream 最早位置开始消费，保证重启期间积压的消息不被遗漏；
+     * 重复投递由 messageId 幂等兜底，不会重复下单。
+     * Stream 本身不存在时会抛异常，此时直接跳过，等下一次 XADD 建出 Stream 后再重建。
+     */
+    private void rebuildGroup() {
+        try {
+            stringRedisTemplate.opsForStream()
+                    .createGroup(SeckillStreamConfig.STREAM_KEY, ReadOffset.from("0"), SeckillStreamConfig.GROUP);
+            log.info("消费者组已重建: {}/{}", SeckillStreamConfig.STREAM_KEY, SeckillStreamConfig.GROUP);
+        } catch (Exception ex) {
+            log.warn("重建消费者组失败（Stream 可能尚未创建），稍后重试: {}", ex.getMessage());
         }
     }
 
