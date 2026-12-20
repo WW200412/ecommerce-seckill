@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${product.name} + ' - 商品详情'">商品详情</title>
+    <link rel="stylesheet" th:href="@{/css/shop.css}">
+</head>
+<body>
+<header class="site-header">
+    <div class="header-inner">
+        <a class="brand" th:href="@{/products}"><span class="brand-mark">云</span>云商城</a>
+    </div>
+</header>
+
+<main class="container">
+    <a class="back-link" th:href="@{/products}">← 返回商品列表</a>
+    <div class="detail-card">
+        <div class="detail-img">
+            <img th:src="${(product.imgUrl != null and !product.imgUrl.isEmpty()) ? product.imgUrl : '/images/default-product.svg'}"
+                 th:alt="${product.name}">
+        </div>
+        <div class="detail-info">
+            <span class="card-badge" th:text="${product.category != null ? product.category : '精选'}">分类</span>
+            <h1 th:text="${product.name}">商品名称</h1>
+            <div class="detail-price">¥<span
+                    th:text="${product.price != null ? #numbers.formatDecimal(product.price, 1, 2) : '0.00'}">0.00</span></div>
+            <p class="detail-stock"
+               th:classappend="${product.stock != null and product.stock == 0} ? 'zero' : ''"
+               th:text="${product.stock == null ? '库存 --' : (product.stock == 0 ? '已售罄' : '库存 ' + product.stock + ' 件')}">库存</p>
+            <p class="detail-spec" th:if="${product.spec != null and !product.spec.isEmpty()}" th:text="${product.spec}">规格</p>
+            <div class="detail-divider"></div>
+            <h3 class="detail-subtitle">商品介绍</h3>
+            <p class="detail-desc" th:text="${product.description}">商品描述</p>
+            <div class="detail-actions">
+                <a class="btn-primary" th:href="@{/products}">继续逛逛</a>
+                <a class="btn-outline" th:href="@{/}">前往首页下单</a>
+            </div>
+        </div>
+    </div>
+</main>
+
+<footer class="footer">
+    <p>品质好物 · 安心选购 · 现货速发</p>
+</footer>
+</body>
+</html>

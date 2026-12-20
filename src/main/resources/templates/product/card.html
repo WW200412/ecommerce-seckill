@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- 单个商品的模板（片段）：列表页用 th:each 循环复用此片段 -->
+<div th:fragment="card(product)" class="product-card">
+    <a class="card-img" th:href="@{/products/{id}(id=${product.id})}">
+        <span class="card-badge" th:text="${product.category != null ? product.category : '精选'}">分类</span>
+        <img th:src="${(product.imgUrl != null and !product.imgUrl.isEmpty()) ? product.imgUrl : '/images/default-product.svg'}"
+             th:alt="${product.name}">
+    </a>
+    <div class="card-body">
+        <h3 class="card-title" th:text="${product.name}">商品名称</h3>
+        <p class="card-spec" th:if="${product.spec != null and !product.spec.isEmpty()}" th:text="${product.spec}">规格</p>
+        <p class="card-desc" th:text="${product.description}">商品描述</p>
+        <div class="card-meta">
+            <span class="card-price">¥<span
+                    th:text="${product.price != null ? #numbers.formatDecimal(product.price, 1, 2) : '0.00'}">0.00</span></span>
+            <span class="card-stock"
+                  th:classappend="${product.stock != null and product.stock == 0} ? 'zero' : ''"
+                  th:text="${product.stock == null ? '库存 --' : (product.stock == 0 ? '已售罄' : '库存 ' + product.stock)}">库存</span>
+        </div>
+        <a class="card-btn" th:href="@{/products/{id}(id=${product.id})}">查看详情</a>
+    </div>
+</div>
+</body>
+</html>

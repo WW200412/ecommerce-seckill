@@ -1,0 +1,10 @@
+# 启用方式：java -jar shop.jar --spring.profiles.active=https
+# 自签名证书仅用于本地演示，生产环境请替换为正规 CA 证书并通过环境变量提供密码
+server:
+  port: 8443
+  ssl:
+    enabled: true
+    key-store: classpath:keystore.p12
+    key-store-password: changeit
+    key-store-type: PKCS12
+    key-alias: shop

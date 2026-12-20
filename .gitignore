@@ -1,0 +1,66 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### 运行时产物 / 日志 / 进程文件 ###
+*.log
+*.pid
+backend.pid
+run.log
+run.err.log
+run_verify.log
+run_verify.err.log
+data/
+logs/
+
+### 上传与临时目录 ###
+upload-data/
+uploads/
+tools/imgtmp/
+tools/imgtest/
+
+### 本地环境与密钥 ###
+.env
+.env.*
+!.env.example
+application-local.yml
+application-local.properties
+
+### 打包与备份 ###
+*.jar
+*.war
+*.zip
+*.rar
+*.7z
+*.bak
+*.original

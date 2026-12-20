@@ -1,0 +1,96 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: shop
+
+  # 关闭 devtools 自动重启：IDEA 编译时改了 class，devtools 会在 restartedMain 线程重启；
+  # 若此时 8080 仍被旧实例占用或 RabbitMQ 监听器正在关闭，就会报
+  # "Error starting ApplicationContext"。改代码后手动重启应用即可。
+  devtools:
+    restart:
+      enabled: false
+
+  # MySQL 数据源
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/ecommerce?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    # 账号密码通过环境变量覆盖，避免把真实口令提交到公开仓库
+    # 本地默认值对应 docker-compose.yml 里的 MySQL 容器，开箱即可运行
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:Root@123456}
+
+  # JPA 配置：第一次运行自动建表 t_product
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  # Redis 配置（Spring Boot 3+/4 标准前缀 spring.data.redis）
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      password:
+      database: 0
+      timeout: 3000ms
+
+  # Spring Cache（基于 Redis）
+  cache:
+    type: redis
+    redis:
+      time-to-live: 60s
+      cache-null-values: false
+      use-key-prefix: true
+      key-prefix: "shop:"
+
+  # RabbitMQ（秒杀异步下单）
+  rabbitmq:
+    host: 127.0.0.1
+    port: 5672
+    username: guest
+    password: guest
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: auto
+        retry:
+          enabled: true
+          max-attempts: 3
+
+  # Thymeleaf 开发时关闭缓存，改模板不用重启
+  thymeleaf:
+    cache: false
+    prefix: classpath:/templates/
+    suffix: .html
+    encoding: UTF-8
+
+  # JSON 时间序列化
+  jackson:
+    time-zone: Asia/Shanghai
+
+  # 文件上传上限：商品图 ≤5MB、头像 ≤2MB，这里留足余量，避免在进入控制器前被默认 1MB 限制拦截
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 20MB
+
+logging:
+  level:
+    # 压低无害的 AuthenticationProvider 手动配置提示
+    org.springframework.security.config.annotation.authentication.configuration: ERROR
+
+app:
+  security:
+    # 生产环境请通过环境变量覆盖，不要使用默认值
+    secret: ${APP_JWT_SECRET:change-me-in-production-ecommerce-shop-2026}
+  seckill:
+    # RabbitMQ 已就绪：true 开启消费者监听，走 MQ 异步下单；
+    # 若 MQ 不可用可临时设为 false，关闭消费者监听避免连接重试告警
+    enabled: true
