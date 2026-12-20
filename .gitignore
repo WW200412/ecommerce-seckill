@@ -71,3 +71,8 @@ application-local.properties
 dump.rdb
 *.rdb
 *.aof
+
+# JMeter 压测产物
+report/
+result.jtl
+jmeter.log
